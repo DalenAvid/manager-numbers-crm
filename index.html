@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>CRM менеджеров и номеров</title>
+
+<!-- Firebase (для многопользовательской версии) -->
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+
+<style>
+body{font-family:Inter,Arial;background:#eef2f7;margin:0;padding:25px}
+.container{max-width:1200px;margin:auto}
+
+h1{margin-bottom:20px}
+
+.grid{display:grid;grid-template-columns:320px 1fr 320px;gap:20px}
+
+.panel{background:white;border-radius:12px;padding:15px;box-shadow:0 4px 12px rgba(0,0,0,0.08);height:calc(100vh - 120px);overflow:auto}
+
+input,select{width:100%;padding:8px;border-radius:6px;border:1px solid #ccc;margin-bottom:6px}
+
+button{border:none;padding:7px 10px;border-radius:6px;background:#2d7ef7;color:white;cursor:pointer}
+button:hover{background:#1f63c7}
+
+.delete{background:#e74c3c}
+
+.manager{padding:10px;border-bottom:1px solid #eee}
+.manager-name{font-weight:600;margin-bottom:5px;display:flex;justify-content:space-between;align-items:center}
+
+.color-box{width:14px;height:14px;border-radius:4px;margin-right:6px;display:inline-block}
+
+.number{background:#f3f6fb;padding:4px 6px;border-radius:6px;margin:3px;display:inline-block;cursor:grab;font-size:13px}
+
+.free-number{padding:6px;border-bottom:1px solid #eee;cursor:grab}
+
+.drop{min-height:30px}
+
+.search{margin-bottom:10px}
+
+.counter{font-size:12px;color:#666}
+
+.history-item{font-size:12px;border-bottom:1px solid #eee;padding:5px 0}
+
+.toolbar{display:flex;gap:6px;margin-bottom:10px}
+
+.color-picker{width:40px;padding:0;border:none}
+
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>CRM менеджеров и номеров</h1>
+
+<div class="grid">
+
+<div class="panel">
+<h3>Менеджеры</h3>
+<input id="search" class="search" placeholder="Поиск" oninput="renderManagers()">
+
+<div class="toolbar">
+<input id="managerName" placeholder="Новый менеджер">
+<input type="color" id="managerColor" class="color-picker" value="#2d7ef7">
+<button onclick="addManager()">+</button>
+</div>
+
+<div id="managers"></div>
+</div>
+
+<div class="panel">
+<h3>Свободные номера <span id="freeCount" class="counter"></span></h3>
+
+<div class="toolbar">
+<input id="numberValue" placeholder="Новый номер">
+<button onclick="addNumber()">+</button>
+</div>
+
+<div id="freeNumbers" class="drop"></div>
+</div>
+
+<div class="panel">
+<h3>История</h3>
+<button onclick="exportTXT()">Экспорт TXT</button>
+<div id="history"></div>
+</div>
+
+</div>
+
+</div>
+
+<script>
+
+/*
+Чтобы включить многопользовательскую работу:
+1. Создай проект на https://firebase.google.com
+2. Включи Realtime Database
+3. Вставь сюда свой firebaseConfig
+*/
+
+// Import the functions you need from the SDKs you need
+import { initializeApp } from "firebase/app";
+// TODO: Add SDKs for Firebase products that you want to use
+// https://firebase.google.com/docs/web/setup#available-libraries
+
+// Your web app's Firebase configuration
+const firebaseConfig = {
+  apiKey: "AIzaSyD3jfzZSKw2LOtbVM4yzsz2Kk2RIrVhDbc",
+  authDomain: "manager-numbers-crm.firebaseapp.com",
+  projectId: "manager-numbers-crm",
+  storageBucket: "manager-numbers-crm.firebasestorage.app",
+  messagingSenderId: "862817382600",
+  appId: "1:862817382600:web:5af2a33a917f854e85b5fd"
+};
+
+// Initialize Firebase
+const app = initializeApp(firebaseConfig);
+
+let db=null
+
+if(firebaseConfig.apiKey){
+firebase.initializeApp(firebaseConfig)
+db=firebase.database()
+}
+
+let managers=[]
+let numbers=[]
+let history=[]
+
+function sync(){
+
+if(!db){
+localStorage.setItem('managers',JSON.stringify(managers))
+localStorage.setItem('numbers',JSON.stringify(numbers))
+localStorage.setItem('history',JSON.stringify(history))
+return
+}
+
+
+db.set({managers,numbers,history})
+
+}
+
+function load(){
+
+if(!db){
+managers=JSON.parse(localStorage.getItem('managers'))||[]
+numbers=JSON.parse(localStorage.getItem('numbers'))||[]
+history=JSON.parse(localStorage.getItem('history'))||[]
+renderAll()
+return
+}
+
+
+db.on('value',snap=>{
+
+const data=snap.val()
+
+if(!data)return
+
+managers=data.managers||[]
+numbers=data.numbers||[]
+history=data.history||[]
+
+renderAll()
+
+})
+
+}
+
+function log(text){
+
+const t=new Date().toLocaleString()
+
+history.unshift(t+" — "+text)
+
+if(history.length>300)history.pop()
+
+}
+
+function addManager(){
+
+const name=document.getElementById('managerName').value.trim()
+const color=document.getElementById('managerColor').value
+
+if(!name)return
+
+managers.push({id:Date.now(),name,color})
+
+log("Добавлен менеджер: "+name)
+
+sync()
+
+renderAll()
+
+}
+
+function deleteManager(id){
+
+const m=managers.find(m=>m.id===id)
+
+numbers.forEach(n=>{
+
+if(n.managerId===id){
+log("Номер "+n.value+" освобождён")
+n.managerId=null
+}
+
+})
+
+managers=managers.filter(m=>m.id!==id)
+
+log("Удалён менеджер: "+m.name)
+
+sync()
+renderAll()
+
+}
+
+function addNumber(){
+
+const val=document.getElementById('numberValue').value.trim()
+
+if(!val)return
+
+numbers.push({id:Date.now(),value:val,managerId:null})
+
+log("Добавлен номер: "+val)
+
+sync()
+renderAll()
+
+}
+
+function assignNumber(managerId,numberId){
+
+numberId=Number(numberId)
+
+const n=numbers.find(n=>n.id===numberId)
+
+const manager=managers.find(m=>m.id===managerId)
+
+if(n.managerId){
+
+const old=managers.find(m=>m.id===n.managerId)
+
+log("Номер "+n.value+" перенесён от "+old.name+" к "+manager.name)
+
+}else{
+
+log("Номер "+n.value+" назначен менеджеру "+manager.name)
+
+}
+
+n.managerId=managerId
+
+sync()
+renderAll()
+
+}
+
+function makeFree(id){
+
+const n=numbers.find(n=>n.id===id)
+
+if(n.managerId){
+
+const m=managers.find(m=>m.id===n.managerId)
+
+log("Номер "+n.value+" освобождён от "+m.name)
+
+}
+
+n.managerId=null
+
+sync()
+renderAll()
+
+}
+
+function dragStart(e,id){
+
+ e.dataTransfer.setData("numberId",id)
+
+}
+
+function allowDrop(e){
+
+ e.preventDefault()
+
+}
+
+function dropManager(e,id){
+
+ e.preventDefault()
+
+ const num=e.dataTransfer.getData("numberId")
+
+ assignNumber(id,num)
+
+}
+
+function dropFree(e){
+
+ e.preventDefault()
+
+ const num=e.dataTransfer.getData("numberId")
+
+ makeFree(Number(num))
+
+}
+
+function renderManagers(){
+
+const list=document.getElementById("managers")
+
+list.innerHTML=""
+
+const search=document.getElementById("search").value.toLowerCase()
+
+managers
+.filter(m=>m.name.toLowerCase().includes(search))
+.forEach(m=>{
+
+const div=document.createElement("div")
+
+const assigned=numbers.filter(n=>n.managerId===m.id)
+
+let nums=""
+
+assigned.forEach(n=>{
+
+nums+=`<div class="number" draggable="true" ondragstart="dragStart(event,${n.id})">${n.value}</div>`
+
+})
+
+if(nums==="") nums="<span class='counter'>нет номеров</span>"
+
+const freeOptions=numbers.filter(n=>!n.managerId)
+
+let select="<select id='s"+m.id+"'>"
+
+freeOptions.forEach(n=>{
+
+select+=`<option value='${n.id}'>${n.value}</option>`
+
+})
+
+select+="</select>"
+
+
+div.innerHTML=`
+
+<div class='manager'>
+
+<div class='manager-name'>
+
+<div>
+<span class='color-box' style='background:${m.color}'></span>
+${m.name}
+</div>
+
+<span class='counter'>${assigned.length}</span>
+
+</div>
+
+<div class='drop' ondrop="dropManager(event,${m.id})" ondragover="allowDrop(event)">
+${nums}
+</div>
+
+<div class='toolbar'>
+
+${select}
+
+<button onclick="assignNumber(${m.id},document.getElementById('s${m.id}').value)">+</button>
+
+<button class='delete' onclick="deleteManager(${m.id})">✕</button>
+
+</div>
+
+</div>
+
+`
+
+list.appendChild(div)
+
+})
+
+}
+
+function renderFree(){
+
+const box=document.getElementById("freeNumbers")
+
+box.innerHTML=""
+
+box.ondrop=dropFree
+
+box.ondragover=allowDrop
+
+const free=numbers.filter(n=>!n.managerId)
+
+free.forEach(n=>{
+
+const div=document.createElement("div")
+
+ div.className="free-number"
+
+ div.draggable=true
+
+ div.ondragstart=(e)=>dragStart(e,n.id)
+
+ div.innerText=n.value
+
+ box.appendChild(div)
+
+})
+
+ document.getElementById("freeCount").innerText="("+free.length+")"
+
+}
+
+function renderHistory(){
+
+const box=document.getElementById("history")
+
+box.innerHTML=""
+
+history.slice(0,120).forEach(h=>{
+
+const div=document.createElement("div")
+
+ div.className="history-item"
+
+ div.textContent=h
+
+ box.appendChild(div)
+
+})
+
+}
+
+function renderAll(){
+
+renderManagers()
+
+renderFree()
+
+renderHistory()
+
+}
+
+function exportTXT(){
+
+let text="Менеджеры и номера\n\n"
+
+managers.forEach(m=>{
+
+ text+=m.name+"\n"
+
+ numbers
+ .filter(n=>n.managerId===m.id)
+ .forEach(n=>{
+ text+=" - "+n.value+"\n"
+ })
+
+ text+="\n"
+
+})
+
+text+="Свободные номера:\n"
+
+numbers
+.filter(n=>!n.managerId)
+.forEach(n=>{
+ text+=" - "+n.value+"\n"
+})
+
+const blob=new Blob([text],{type:'text/plain'})
+
+const a=document.createElement('a')
+
+a.href=URL.createObjectURL(blob)
+
+a.download="managers_numbers.txt"
+
+a.click()
+
+}
+
+load()
+
+</script>
+
+</body>
+</html>
