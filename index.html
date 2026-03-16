@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <title>CRM менеджеров и номеров</title>
 
-<!-- Firebase (для многопользовательской версии) -->
+<!-- Firebase -->
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
 
@@ -57,6 +57,7 @@ button:hover{background:#1f63c7}
 
 <div class="grid">
 
+<!-- МЕНЕДЖЕРЫ -->
 <div class="panel">
 <h3>Менеджеры</h3>
 <input id="search" class="search" placeholder="Поиск" oninput="renderManagers()">
@@ -70,6 +71,7 @@ button:hover{background:#1f63c7}
 <div id="managers"></div>
 </div>
 
+<!-- СВОБОДНЫЕ НОМЕРА -->
 <div class="panel">
 <h3>Свободные номера <span id="freeCount" class="counter"></span></h3>
 
@@ -81,6 +83,7 @@ button:hover{background:#1f63c7}
 <div id="freeNumbers" class="drop"></div>
 </div>
 
+<!-- ИСТОРИЯ -->
 <div class="panel">
 <h3>История</h3>
 <button onclick="exportTXT()">Экспорт TXT</button>
@@ -93,210 +96,190 @@ button:hover{background:#1f63c7}
 
 <script>
 
-/*
-Чтобы включить многопользовательскую работу:
-1. Создай проект на https://firebase.google.com
-2. Включи Realtime Database
-3. Вставь сюда свой firebaseConfig
-*/
+/* Firebase config */
 
-// Import the functions you need from the SDKs you need
-import { initializeApp } from "firebase/app";
-// TODO: Add SDKs for Firebase products that you want to use
-// https://firebase.google.com/docs/web/setup#available-libraries
-
-// Your web app's Firebase configuration
 const firebaseConfig = {
   apiKey: "AIzaSyD3jfzZSKw2LOtbVM4yzsz2Kk2RIrVhDbc",
   authDomain: "manager-numbers-crm.firebaseapp.com",
+  databaseURL: "https://manager-numbers-crm-default-rtdb.europe-west1.firebasedatabase.app",
   projectId: "manager-numbers-crm",
   storageBucket: "manager-numbers-crm.firebasestorage.app",
   messagingSenderId: "862817382600",
   appId: "1:862817382600:web:5af2a33a917f854e85b5fd"
 };
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database().ref("crm");
 
-let db=null
+let managers = []
+let numbers = []
+let history = []
 
-if(firebaseConfig.apiKey){
-firebase.initializeApp(firebaseConfig)
-db=firebase.database()
-}
-
-let managers=[]
-let numbers=[]
-let history=[]
+/* ---------- DATABASE ---------- */
 
 function sync(){
 
-if(!db){
-localStorage.setItem('managers',JSON.stringify(managers))
-localStorage.setItem('numbers',JSON.stringify(numbers))
-localStorage.setItem('history',JSON.stringify(history))
-return
-}
-
-
-db.set({managers,numbers,history})
+ db.set({managers,numbers,history})
 
 }
 
 function load(){
 
-if(!db){
-managers=JSON.parse(localStorage.getItem('managers'))||[]
-numbers=JSON.parse(localStorage.getItem('numbers'))||[]
-history=JSON.parse(localStorage.getItem('history'))||[]
-renderAll()
-return
-}
+ db.on("value",snap=>{
 
+  const data = snap.val()
 
-db.on('value',snap=>{
+  if(!data) return
 
-const data=snap.val()
+  managers = data.managers || []
+  numbers = data.numbers || []
+  history = data.history || []
 
-if(!data)return
+  renderAll()
 
-managers=data.managers||[]
-numbers=data.numbers||[]
-history=data.history||[]
-
-renderAll()
-
-})
+ })
 
 }
+
+/* ---------- LOG ---------- */
 
 function log(text){
 
-const t=new Date().toLocaleString()
+ const t = new Date().toLocaleString()
 
-history.unshift(t+" — "+text)
+ history.unshift(t + " — " + text)
 
-if(history.length>300)history.pop()
+ if(history.length > 300) history.pop()
 
 }
 
+/* ---------- MANAGERS ---------- */
+
 function addManager(){
 
-const name=document.getElementById('managerName').value.trim()
-const color=document.getElementById('managerColor').value
+ const name = document.getElementById("managerName").value.trim()
+ const color = document.getElementById("managerColor").value
 
-if(!name)return
+ if(!name) return
 
-managers.push({id:Date.now(),name,color})
+ managers.push({
+  id: Date.now(),
+  name,
+  color
+ })
 
-log("Добавлен менеджер: "+name)
+ document.getElementById("managerName").value=""
 
-sync()
+ log("Добавлен менеджер: " + name)
 
-renderAll()
+ sync()
+ renderAll()
 
 }
 
 function deleteManager(id){
 
-const m=managers.find(m=>m.id===id)
+ const m = managers.find(m=>m.id===id)
 
-numbers.forEach(n=>{
+ numbers.forEach(n=>{
+  if(n.managerId===id){
+   n.managerId=null
+   log("Номер " + n.value + " освобождён")
+  }
+ })
 
-if(n.managerId===id){
-log("Номер "+n.value+" освобождён")
-n.managerId=null
-}
+ managers = managers.filter(m=>m.id!==id)
 
-})
+ log("Удалён менеджер: " + m.name)
 
-managers=managers.filter(m=>m.id!==id)
-
-log("Удалён менеджер: "+m.name)
-
-sync()
-renderAll()
+ sync()
+ renderAll()
 
 }
+
+/* ---------- NUMBERS ---------- */
 
 function addNumber(){
 
-const val=document.getElementById('numberValue').value.trim()
+ const val = document.getElementById("numberValue").value.trim()
 
-if(!val)return
+ if(!val) return
 
-numbers.push({id:Date.now(),value:val,managerId:null})
+ numbers.push({
+  id: Date.now(),
+  value: val,
+  managerId: null
+ })
 
-log("Добавлен номер: "+val)
+ document.getElementById("numberValue").value=""
 
-sync()
-renderAll()
+ log("Добавлен номер: " + val)
+
+ sync()
+ renderAll()
 
 }
 
 function assignNumber(managerId,numberId){
 
-numberId=Number(numberId)
+ numberId = Number(numberId)
 
-const n=numbers.find(n=>n.id===numberId)
+ const n = numbers.find(n=>n.id===numberId)
+ const manager = managers.find(m=>m.id===managerId)
 
-const manager=managers.find(m=>m.id===managerId)
+ if(n.managerId){
 
-if(n.managerId){
+  const old = managers.find(m=>m.id===n.managerId)
 
-const old=managers.find(m=>m.id===n.managerId)
+  log("Номер " + n.value + " перенесён от " + old.name + " к " + manager.name)
 
-log("Номер "+n.value+" перенесён от "+old.name+" к "+manager.name)
+ } else {
 
-}else{
+  log("Номер " + n.value + " назначен менеджеру " + manager.name)
 
-log("Номер "+n.value+" назначен менеджеру "+manager.name)
+ }
 
-}
+ n.managerId = managerId
 
-n.managerId=managerId
-
-sync()
-renderAll()
+ sync()
+ renderAll()
 
 }
 
 function makeFree(id){
 
-const n=numbers.find(n=>n.id===id)
+ const n = numbers.find(n=>n.id===id)
 
-if(n.managerId){
+ if(n.managerId){
 
-const m=managers.find(m=>m.id===n.managerId)
+  const m = managers.find(m=>m.id===n.managerId)
 
-log("Номер "+n.value+" освобождён от "+m.name)
+  log("Номер " + n.value + " освобождён от " + m.name)
+
+ }
+
+ n.managerId = null
+
+ sync()
+ renderAll()
 
 }
 
-n.managerId=null
-
-sync()
-renderAll()
-
-}
+/* ---------- DRAG ---------- */
 
 function dragStart(e,id){
-
  e.dataTransfer.setData("numberId",id)
-
 }
 
 function allowDrop(e){
-
  e.preventDefault()
-
 }
 
 function dropManager(e,id){
 
  e.preventDefault()
 
- const num=e.dataTransfer.getData("numberId")
+ const num = e.dataTransfer.getData("numberId")
 
  assignNumber(id,num)
 
@@ -306,105 +289,98 @@ function dropFree(e){
 
  e.preventDefault()
 
- const num=e.dataTransfer.getData("numberId")
+ const num = e.dataTransfer.getData("numberId")
 
  makeFree(Number(num))
 
 }
 
+/* ---------- RENDER ---------- */
+
 function renderManagers(){
 
-const list=document.getElementById("managers")
+ const list = document.getElementById("managers")
 
-list.innerHTML=""
+ list.innerHTML=""
 
-const search=document.getElementById("search").value.toLowerCase()
+ const search = document.getElementById("search").value.toLowerCase()
 
-managers
-.filter(m=>m.name.toLowerCase().includes(search))
-.forEach(m=>{
+ managers
+ .filter(m=>m.name.toLowerCase().includes(search))
+ .forEach(m=>{
 
-const div=document.createElement("div")
+ const div = document.createElement("div")
 
-const assigned=numbers.filter(n=>n.managerId===m.id)
+ const assigned = numbers.filter(n=>n.managerId===m.id)
 
-let nums=""
+ let nums=""
 
-assigned.forEach(n=>{
+ assigned.forEach(n=>{
 
-nums+=`<div class="number" draggable="true" ondragstart="dragStart(event,${n.id})">${n.value}</div>`
+ nums += `<div class="number" draggable="true" ondragstart="dragStart(event,${n.id})">${n.value}</div>`
 
-})
+ })
 
-if(nums==="") nums="<span class='counter'>нет номеров</span>"
+ if(nums==="") nums="<span class='counter'>нет номеров</span>"
 
-const freeOptions=numbers.filter(n=>!n.managerId)
+ const freeOptions = numbers.filter(n=>!n.managerId)
 
-let select="<select id='s"+m.id+"'>"
+ let select = "<select id='s"+m.id+"'>"
 
-freeOptions.forEach(n=>{
+ freeOptions.forEach(n=>{
 
-select+=`<option value='${n.id}'>${n.value}</option>`
+ select += `<option value='${n.id}'>${n.value}</option>`
 
-})
+ })
 
-select+="</select>"
+ select += "</select>"
 
+ div.innerHTML = `
 
-div.innerHTML=`
+ <div class='manager'>
 
-<div class='manager'>
+ <div class='manager-name'>
+ <div>
+ <span class='color-box' style='background:${m.color}'></span>
+ ${m.name}
+ </div>
+ <span class='counter'>${assigned.length}</span>
+ </div>
 
-<div class='manager-name'>
+ <div class='drop' ondrop="dropManager(event,${m.id})" ondragover="allowDrop(event)">
+ ${nums}
+ </div>
 
-<div>
-<span class='color-box' style='background:${m.color}'></span>
-${m.name}
-</div>
+ <div class='toolbar'>
+ ${select}
+ <button onclick="assignNumber(${m.id},document.getElementById('s${m.id}').value)">+</button>
+ <button class='delete' onclick="deleteManager(${m.id})">✕</button>
+ </div>
 
-<span class='counter'>${assigned.length}</span>
+ </div>
 
-</div>
+ `
 
-<div class='drop' ondrop="dropManager(event,${m.id})" ondragover="allowDrop(event)">
-${nums}
-</div>
+ list.appendChild(div)
 
-<div class='toolbar'>
-
-${select}
-
-<button onclick="assignNumber(${m.id},document.getElementById('s${m.id}').value)">+</button>
-
-<button class='delete' onclick="deleteManager(${m.id})">✕</button>
-
-</div>
-
-</div>
-
-`
-
-list.appendChild(div)
-
-})
+ })
 
 }
 
 function renderFree(){
 
-const box=document.getElementById("freeNumbers")
+ const box = document.getElementById("freeNumbers")
 
-box.innerHTML=""
+ box.innerHTML=""
 
-box.ondrop=dropFree
+ box.ondrop = dropFree
+ box.ondragover = allowDrop
 
-box.ondragover=allowDrop
+ const free = numbers.filter(n=>!n.managerId)
 
-const free=numbers.filter(n=>!n.managerId)
+ free.forEach(n=>{
 
-free.forEach(n=>{
-
-const div=document.createElement("div")
+ const div = document.createElement("div")
 
  div.className="free-number"
 
@@ -416,7 +392,7 @@ const div=document.createElement("div")
 
  box.appendChild(div)
 
-})
+ })
 
  document.getElementById("freeCount").innerText="("+free.length+")"
 
@@ -424,13 +400,13 @@ const div=document.createElement("div")
 
 function renderHistory(){
 
-const box=document.getElementById("history")
+ const box=document.getElementById("history")
 
-box.innerHTML=""
+ box.innerHTML=""
 
-history.slice(0,120).forEach(h=>{
+ history.slice(0,120).forEach(h=>{
 
-const div=document.createElement("div")
+ const div=document.createElement("div")
 
  div.className="history-item"
 
@@ -438,55 +414,53 @@ const div=document.createElement("div")
 
  box.appendChild(div)
 
-})
+ })
 
 }
 
 function renderAll(){
 
-renderManagers()
-
-renderFree()
-
-renderHistory()
+ renderManagers()
+ renderFree()
+ renderHistory()
 
 }
 
+/* ---------- EXPORT ---------- */
+
 function exportTXT(){
 
-let text="Менеджеры и номера\n\n"
+ let text="Менеджеры и номера\n\n"
 
-managers.forEach(m=>{
+ managers.forEach(m=>{
 
- text+=m.name+"\n"
+ text += m.name + "\n"
 
  numbers
  .filter(n=>n.managerId===m.id)
  .forEach(n=>{
- text+=" - "+n.value+"\n"
+ text += " - " + n.value + "\n"
  })
 
- text+="\n"
+ text += "\n"
 
-})
+ })
 
-text+="Свободные номера:\n"
+ text += "Свободные номера:\n"
 
-numbers
-.filter(n=>!n.managerId)
-.forEach(n=>{
- text+=" - "+n.value+"\n"
-})
+ numbers
+ .filter(n=>!n.managerId)
+ .forEach(n=>{
+ text += " - " + n.value + "\n"
+ })
 
-const blob=new Blob([text],{type:'text/plain'})
+ const blob = new Blob([text],{type:"text/plain"})
 
-const a=document.createElement('a')
+ const a=document.createElement("a")
 
-a.href=URL.createObjectURL(blob)
-
-a.download="managers_numbers.txt"
-
-a.click()
+ a.href = URL.createObjectURL(blob)
+ a.download="managers_numbers.txt"
+ a.click()
 
 }
 
